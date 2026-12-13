@@ -1,12 +1,129 @@
 ﻿{
-  "app_id": 3321460,
-  "depot_id": 3321461,
-  "game_dir_name": "Crimson Desert",
-  "tool_version": "1.0.7",
-  "versions": [
-    {"id":"2.01.00","label":"2.01.00","release_date":"2026-09-04","buildid":25116796,"manifest":"3540302611239512787","exe_sha256":"4D99C15C58BD20A94D354D10AE395D1FAC777D59EF52CBA8080DC3FC8DC6F454","notes":"当前最新","source":"local-acf","verified":true},
-    {"id":"2.00.02","label":"2.00.02（2.00.x 末版）","release_date":"2026-09-01","buildid":25050808,"manifest":"2880351385118582388","exe_sha256":"","notes":"用户提供 manifest","source":"steam-log","verified":true},
-    {"id":"2.00.01","label":"2.00.01（热修）","release_date":"2026-08-28","buildid":24994088,"manifest":"1352954998473096876","exe_sha256":"","notes":"新闻 hotfix","source":"steam-log","verified":true},
-    {"id":"2.00.00","label":"2.00.00（Enhanced 首版）","release_date":"2026-08-25","buildid":24934353,"manifest":"1623358805547317954","exe_sha256":"","notes":"Enhanced 首版","source":"steamdb-snapshot","verified":true}
-  ]
+    "app_id":  3321460,
+    "depot_id":  3321461,
+    "game_dir_name":  "Crimson Desert",
+    "tool_version":  "1.0.12",
+    "versions":  [
+                     {
+                         "id":  "2.03.02",
+                         "label":  "2.03.02",
+                         "release_date":  "2026-09-24",
+                         "buildid":  25477059,
+                         "manifest":  "8201393788450828800",
+                         "exe_sha256":  "57DA440D72F4DB974F25FEF047CF84C4DADD999A88CB2A3C5AF4C9BD67FDE1E7",
+                         "notes":  "历史版本（本机 09-24 更新，游戏 .paver 版本 2.3.2）",
+                         "source":  "local-acf",
+                         "verified":  true
+                     },
+                     {
+                         "id":  "2.03.01",
+                         "label":  "2.03.01",
+                         "release_date":  "2026-09-21",
+                         "buildid":  25438250,
+                         "manifest":  "578992584236710537",
+                         "exe_sha256":  "A9E5CA2076367E7995B81A3A4803F7259AB7DAC3415DF8EA949043EF635A174A",
+                         "notes":  "本机 09-21 更新，游戏 .paver 版本 2.3.1",
+                         "source":  "local-acf",
+                         "verified":  true
+                     },
+                     {
+                         "id":  "2.03.00",
+                         "label":  "2.03.00",
+                         "release_date":  "2026-09-18",
+                         "buildid":  25381195,
+                         "manifest":  "1190168329432671189",
+                         "exe_sha256":  "",
+                         "notes":  "Steam 新闻 Patch Notes Version 2.03.00",
+                         "source":  "local-acf",
+                         "verified":  true
+                     },
+                     {
+                         "id":  "2.02.00",
+                         "label":  "2.02.00",
+                         "release_date":  "2026-09-11",
+                         "buildid":  25246367,
+                         "manifest":  "6937953032300562656",
+                         "exe_sha256":  "",
+                         "notes":  "Steam 新闻 Patch Notes Version 2.02.00；本机 09-11 更新",
+                         "source":  "steam-log",
+                         "verified":  true
+                     },
+                     {
+                         "id":  "2.01.00",
+                         "label":  "2.01.00",
+                         "release_date":  "2026-09-04",
+                         "buildid":  25116796,
+                         "manifest":  "3540302611239512787",
+                         "exe_sha256":  "4D99C15C58BD20A94D354D10AE395D1FAC777D59EF52CBA8080DC3FC8DC6F454",
+                         "notes":  "2026-09-04 Patch Notes；v9.3.9 加载器对应表结构",
+                         "source":  "local-acf",
+                         "verified":  true
+                     },
+                     {
+                         "id":  "2.00.02",
+                         "label":  "2.00.02（2.00.x 末版）",
+                         "release_date":  "2026-09-01",
+                         "buildid":  25050808,
+                         "manifest":  "2880351385118582388",
+                         "exe_sha256":  "",
+                         "notes":  "用户提供 manifest；2026-09-01 Patch Notes",
+                         "source":  "steam-log",
+                         "verified":  true
+                     },
+                     {
+                         "id":  "2.00.01",
+                         "label":  "2.00.01（热修）",
+                         "release_date":  "2026-08-28",
+                         "buildid":  24994088,
+                         "manifest":  "1352954998473096876",
+                         "exe_sha256":  "",
+                         "notes":  "新闻 hotfix 2.00.01",
+                         "source":  "steam-log",
+                         "verified":  true
+                     },
+                     {
+                         "id":  "2.00.00",
+                         "label":  "2.00.00（Enhanced 首版）",
+                         "release_date":  "2026-08-25",
+                         "buildid":  24934353,
+                         "manifest":  "1623358805547317954",
+                         "exe_sha256":  "",
+                         "notes":  "Enhanced 首版；SteamDB 8-26 快照 public build=24934353",
+                         "source":  "steamdb-snapshot",
+                         "verified":  true
+                     },
+                     {
+                         "id":  "build.27031466",
+                         "label":  "Build 27031466",
+                         "release_date":  "2026-12-11",
+                         "buildid":  27031466,
+                         "manifest":  "8949944866300052332",
+                         "exe_sha256":  "",
+                         "notes":  "从 Steam content_log 自动发现；版本名称待补充",
+                         "source":  "steam-log",
+                         "verified":  true
+                     },
+                     {
+                         "id":  "build.27279318",
+                         "label":  "Build 27279318",
+                         "release_date":  "2026-12-11",
+                         "buildid":  27279318,
+                         "manifest":  "1141552549460636307",
+                         "exe_sha256":  "",
+                         "notes":  "从 Steam content_log 自动发现；版本名称待补充",
+                         "source":  "steam-log",
+                         "verified":  true
+                     },
+                     {
+                         "id":  "2.07.01",
+                         "label":  "2.07.01",
+                         "release_date":  "2026-12-11",
+                         "buildid":  27311695,
+                         "manifest":  "5877524775227622829",
+                         "exe_sha256":  "",
+                         "notes":  "联网同步的最新公开版本（版本号来源：Steam 官方公告 Patch Notes）；本机 paver 为 2.07.00，与官方公告 2.07.01 不一致",
+                         "source":  "steamcmd.net",
+                         "verified":  true
+                     }
+                 ]
 }

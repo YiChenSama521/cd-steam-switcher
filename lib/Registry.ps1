@@ -22,7 +22,6 @@ function Merge-VersionRegistryFile {
 }
 function Get-VersionList { param([string]$Path=(Get-VersionsFilePath)); $r=Read-VersionRegistry $Path; $items=@($r.versions|?{(Test-VersionScope $_.id) -or ([string]$_.id -like 'build.*')}); $items|Sort-Object @{e={[int64]$_.buildid};Descending=$true} }
 function Find-VersionByManifest { param([string]$Manifest,[string]$Path=(Get-VersionsFilePath)); @(Read-VersionRegistry $Path).versions|?{[string]$_.manifest -eq $Manifest}|Select-Object -First 1 }
-function Find-VersionByBuild { param([string]$BuildId,[string]$Path=(Get-VersionsFilePath)); @(Read-VersionRegistry $Path).versions|?{[string]$_.buildid -eq $BuildId}|Select-Object -First 1 }
 function Register-VersionEntry {
  param([Parameter(Mandatory)]$Entry,[string]$Path=(Get-VersionsFilePath))
  if(!(Test-VersionScope $Entry.id)){throw '仅允许登记 2.x 版本'}; if($Entry.id -notmatch '^\d+\.\d+\.\d+$'){throw '版本号必须为 x.yy.zz'}

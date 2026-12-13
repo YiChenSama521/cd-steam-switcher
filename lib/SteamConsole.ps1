@@ -181,58 +181,64 @@ function Get-SteamLogDownloadStats {
  $lines=Get-Content -LiteralPath $LogPath -Tail 120 -ErrorAction SilentlyContinue
  $rate=0.0;$total=0L;$done=0L;$stage=0L;$stageDone=0L
  foreach($line in $lines){if($line -match 'Current download rate:\s*([\d\.]+)\s*Mbps'){$rate=[double]$Matches[1]};if($line -match 'AppID\s+3321460 update started\s*:\s*download\s+(\d+)\/(\d+),.*stage\s+(\d+)\/(\d+)'){$done=[int64]$Matches[1];$total=[int64]$Matches[2];$stageDone=[int64]$Matches[3];$stage=[int64]$Matches[4]}}
- [pscustomobject]@{RateMbps=$rate;DoneBytes=$done;TotalBytes=$total;StageDoneBytes=$stageDone;StageTotalBytes=$stage;Source=if($total -gt 0){'steam-log'}else{'estimate'}}
-}
-function Get-SteamLogDownloadDetails {
- param([string]$LogPath)
- if(!(Test-Path $LogPath)){return $null}
- $lines=@(Get-Content -LiteralPath $LogPath -Tail 300 -ErrorAction SilentlyContinue);$s=Get-SteamLogDownloadStats -LogPath $LogPath;$phase='';$state='';$build='';$manifest='';$errors=@();$last=$lines|Select-Object -Last 1
- foreach($line in $lines){
-  if($line -match 'AppID\s+3321460 App update changed\s*:\s*(.*)$'){$phase=$Matches[1].Trim()}
-  if($line -match 'AppID\s+3321460 state changed\s*:\s*(.*)$'){$state=$Matches[1].Trim()}
-  if($line -match 'finished update,.*BuildID\s+(\d+).*3321461\s+\((\d+)\)'){$build=$Matches[1];$manifest=$Matches[2]}
-  if($line -match 'AppID\s+3321460' -and $line -match '(?i)failed|error|access denied'){$errors+=$line}
- }
- [pscustomobject]@{Phase=$phase;State=$state;BuildId=$build;Manifest=$manifest;RateMbps=$s.RateMbps;DoneBytes=$s.DoneBytes;TotalBytes=$s.TotalBytes;StageDoneBytes=$s.StageDoneBytes;StageTotalBytes=$s.StageTotalBytes;LastLine=$last;Errors=@($errors|Select-Object -Last 5)}
+  [pscustomobject]@{RateMbps=$rate;DoneBytes=$done;TotalBytes=$total;StageDoneBytes=$stageDone;StageTotalBytes=$stage;Source=if($total -gt 0){'steam-log'}else{'estimate'}}
 }
 function Find-ActiveSteamDepotDownload {
  param([string]$SteamPath)
  $steamRunning=$false
  try {$steamRunning=@(Get-Process -Name 'steam' -ErrorAction SilentlyContinue).Count -gt 0} catch {}
  if(-not $steamRunning){return $null}
- $log=Get-SteamContentLogPath -SteamPath $SteamPath;if(!$log){return $null}
-  $lines=@(Get-Content -LiteralPath $log -Tail 180 -ErrorAction SilentlyContinue);$started=$null;$lastRate=$null;$lastRateTime=$null;$finish=$null
-  foreach($line in $lines){
-  if($line -match 'AppID\s+3321460 update started\s*:\s*download\s+(\d+)\/(\d+)'){$started=[pscustomobject]@{Done=[int64]$Matches[1];Total=[int64]$Matches[2];Line=$line}}
-  if($line -match 'Current download rate:\s*([\d\.]+)\s*Mbps'){$lastRate=[double]$Matches[1];if($line -match '^\s*\[?(\d{4}[-/]\d{1,2}[-/]\d{1,2}\s+\d{1,2}:\d{2}:\d{2})\]?'){try{$lastRateTime=[datetime]::Parse($Matches[1])}catch{}}}
-  if($line -match 'AppID\s+3321460 finished update'){$finish=$line}
- }
-  # 仅凭“update started”会把数小时/数天前的旧记录误判成当前下载。
-  # Steam 日志通常带有 [yyyy-MM-dd HH:mm:ss] 时间戳；同时要求 downloading
-  # 临时目录存在且近期有写入，避免 Steam 开着但下载已经结束时进入监听。
-  if($started){
-   $recent=$false
-   # 最新速率必须大于 0；仅历史上出现过正速率不能证明当前仍在下载。
-   if($lastRate -gt 0 -and $lastRateTime){$recent=((Get-Date)-$lastRateTime).TotalMinutes -le 2}
-   # Steam 的实际写入入口固定是默认 content 目录；这里即使 app_3321460
-   # 是 junction，也会正确跟随到用户选择的下载盘。配置目录仅作为备用。
-   $downloadDirs=@()
-   $defaultDepot=Get-SteamDepotDownloadPath -SteamPath $SteamPath
-   if($defaultDepot){$downloadDirs+=$defaultDepot}
-   try{$configuredDepot=Join-Path (Get-ConfiguredDepotRoot -SteamPath $SteamPath) 'app_3321460\depot_3321461';if($downloadDirs -notcontains $configuredDepot){$downloadDirs+=$configuredDepot}}catch{}
-   $recentFiles=$false
-   foreach($downloadDir in $downloadDirs){
-    if(Test-Path -LiteralPath $downloadDir -PathType Container){
-     try{if(@(Get-ChildItem -LiteralPath $downloadDir -Recurse -File -ErrorAction SilentlyContinue | Where-Object {((Get-Date)-$_.LastWriteTime).TotalSeconds -le 60}).Count -gt 0){$recentFiles=$true;break}}catch{}
-    }
-   }
-   # 只有近期正速率或近期写入文件才认为确实仍在下载。
-   if(!$recent -and !$recentFiles){$started=$null}
+ # 只接续用户在 Steam 控制台主动执行的 download_depot 3321460 3321461。
+ # 判据：console_log 最后一次 “Downloading depot 3321461” 之后没有配对的
+ # “Depot download complete” 才说明历史版本下载仍在进行；普通 Steam 更新
+ # （自动更新/完整性验证）不会打印该行，因此不会被误判为历史版本下载。
+ $console=Get-SteamConsoleLogPath -SteamPath $SteamPath
+ $depotActive=$false
+ if($console -and (Test-Path -LiteralPath $console)){
+  $cl=@(Get-Content -LiteralPath $console -Tail 800 -ErrorAction SilentlyContinue)
+  $dlIdx=-1;$doneIdx=-1
+  for($i=$cl.Count-1;$i -ge 0;$i--){
+   if($dlIdx -lt 0 -and $cl[$i] -match 'Downloading depot\s+3321461\b'){$dlIdx=$i}
+   if($doneIdx -lt 0 -and $cl[$i] -match 'Depot download complete\s*:\s*"[^"]*depot_3321461"'){$doneIdx=$i}
+   if($dlIdx -ge 0 -and $doneIdx -ge 0){break}
   }
-  $manual=$false;$console=Get-SteamConsoleLogPath -SteamPath $SteamPath;if($console){$manual=@(Get-Content $console -Tail 120|?{$_ -match 'download_depot\s+3321460\s+3321461'}).Count -gt 0}
-  # Steam may not write the console command itself; an unfinished depot-style
-  # update record is sufficient to resume monitoring after a restart.
-  if($started -and (!$finish -or $lines.IndexOf($started.Line) -gt $lines.IndexOf($finish))){$started|Add-Member NoteProperty LogPath $log;$started|Add-Member NoteProperty RateMbps $lastRate;$started}
+  $depotActive=($dlIdx -ge 0 -and ($doneIdx -lt 0 -or $dlIdx -gt $doneIdx))
+ }
+ if(-not $depotActive){return $null}
+ $log=Get-SteamContentLogPath -SteamPath $SteamPath;if(!$log){return $null}
+ $lines=@(Get-Content -LiteralPath $log -Tail 400 -ErrorAction SilentlyContinue)
+ $started=$null;$startIdx=-1;$finishIdx=-1;$chunkIdx=-1;$chunkManifest='';$lastRate=$null;$lastRateTime=$null
+ for($i=0;$i -lt $lines.Count;$i++){
+  $line=$lines[$i]
+  if($line -match 'AppID\s+3321460 update started\s*:\s*download\s+(\d+)\/(\d+)'){$started=[pscustomobject]@{Done=[int64]$Matches[1];Total=[int64]$Matches[2];Line=$line;Manifest=''};$startIdx=$i}
+  if($line -match 'AppID\s+3321460 finished update'){$finishIdx=$i}
+  if($line -match 'Downloading\s+\d+\s+chunks for depot 3321461\s+\((\d+)\)'){$chunkIdx=$i;$chunkManifest=$Matches[1]}
+  if($line -match 'Current download rate:\s*([\d\.]+)\s*Mbps'){$lastRate=[double]$Matches[1];if($line -match '^\s*\[?(\d{4}[-/]\d{1,2}[-/]\d{1,2}\s+\d{1,2}:\d{2}:\d{2})\]?'){try{$lastRateTime=[datetime]::Parse($Matches[1])}catch{}}}
+ }
+ if(-not $started){return $null}
+ # 最近一次 update started 必须晚于最近一次 finished update（普通更新已结束）。
+ if($finishIdx -ge 0 -and $startIdx -lt $finishIdx){return $null}
+ if($chunkIdx -ge $startIdx -and $chunkManifest){$started.Manifest=$chunkManifest}
+ # 仅凭“update started”会把数小时/数天前的旧记录误判成当前下载。必须结合
+ # Steam 近期正下载速率或下载目录近期写入，避免 Steam 开着但下载已结束。
+ $recent=$false
+ if($lastRate -gt 0 -and $lastRateTime){$recent=((Get-Date)-$lastRateTime).TotalMinutes -le 2}
+ # Steam 的实际写入入口固定是默认 content 目录；这里即使 app_3321460 是
+ # junction，也会正确跟随到用户选择的下载盘。配置目录仅作为备用。
+ $downloadDirs=@()
+ $defaultDepot=Get-SteamDepotDownloadPath -SteamPath $SteamPath
+ if($defaultDepot){$downloadDirs+=$defaultDepot}
+ try{$configuredDepot=Join-Path (Get-ConfiguredDepotRoot -SteamPath $SteamPath) 'app_3321460\depot_3321461';if($downloadDirs -notcontains $configuredDepot){$downloadDirs+=$configuredDepot}}catch{}
+ $recentFiles=$false
+ foreach($downloadDir in $downloadDirs){
+  if(Test-Path -LiteralPath $downloadDir -PathType Container){
+   try{if(@(Get-ChildItem -LiteralPath $downloadDir -Recurse -File -ErrorAction SilentlyContinue | Where-Object {((Get-Date)-$_.LastWriteTime).TotalSeconds -le 60}).Count -gt 0){$recentFiles=$true;break}}catch{}
+  }
+ }
+ if(-not $recent -and -not $recentFiles){return $null}
+ $started|Add-Member NoteProperty LogPath $log
+ $started|Add-Member NoteProperty RateMbps $lastRate
+ $started
 }
 function Find-CompletedSteamDepotDownload {
  param([string]$SteamPath)
@@ -248,20 +254,9 @@ function Get-EstimatedGameSize {
  return [Int64]0
 }
 function Test-SteamDepotDownloaded {
- param([string]$Path)
- if(!(Test-Path $Path)){return $false}
- return (@(Get-ChildItem -LiteralPath $Path -Recurse -File -ErrorAction SilentlyContinue).Count -gt 0)
-}
-function Find-CompletedDepotPath {
- param([string]$SteamPath,[string]$FallbackPath)
- if($FallbackPath -and (Test-SteamDepotDownloaded $FallbackPath)){return $FallbackPath}
- $console=Get-SteamConsoleLogPath -SteamPath $SteamPath
- if($console){$line=Get-Content -LiteralPath $console -Tail 300 -ErrorAction SilentlyContinue|Where-Object{$_ -match 'Depot download complete\s*:\s*"([^"]+)"\s*\(manifest'}|Select-Object -Last 1;if($line -and $line -match 'Depot download complete\s*:\s*"([^"]+)"'){ $p=Join-Path $Matches[1] 'depot_3321461';if(Test-SteamDepotDownloaded $p){return $p} }}
- return $FallbackPath
-}
-function Get-SteamDepotResumeInfo {
- param([string]$Path)
- [pscustomobject]@{Exists=(Test-Path $Path);Files=if(Test-Path $Path){@(Get-ChildItem -LiteralPath $Path -Recurse -File -ErrorAction SilentlyContinue).Count}else{0};Bytes=(Get-DirectoryBytes $Path)}
+  param([string]$Path)
+  if(!(Test-Path $Path)){return $false}
+  return (@(Get-ChildItem -LiteralPath $Path -Recurse -File -ErrorAction SilentlyContinue).Count -gt 0)
 }
 function Wait-SteamDepotDownload {
  param([Parameter(Mandatory)][string]$Path,[Int64]$EstimatedTotalBytes = 148GB,[string]$SteamLogPath,[string]$TargetManifest)
@@ -274,8 +269,10 @@ function Wait-SteamDepotDownload {
    try { if([Console]::KeyAvailable){$k=[Console]::ReadKey($true);if($k.Key -eq 'Enter'){break}} } catch { }
   $now=Get-Date;$bytes=[Int64](Get-DirectoryBytes $Path);$files=if(Test-Path $Path){@(Get-ChildItem -LiteralPath $Path -Recurse -File -ErrorAction SilentlyContinue).Count}else{0};$history.Enqueue([pscustomobject]@{Time=$now;Bytes=$bytes});while($history.Count -gt 1 -and (($now-$history.Peek().Time).TotalSeconds -gt 15)){$history.Dequeue()|Out-Null};$base=$history.Peek();$seconds=[Math]::Max(1,($now-$base.Time).TotalSeconds);$rate=[Int64](($bytes-$base.Bytes)/$seconds);$elapsed=($now-$start).ToString('hh\:mm\:ss');$estimate=$EstimatedTotalBytes;$percent=if($estimate -gt 0){[Math]::Min(99,[Math]::Max(0,($bytes/$estimate*100)))}else{0};$steam=if($SteamLogPath){Get-SteamLogDownloadStats $SteamLogPath};if($steam -and $steam.TotalBytes -gt 0){$estimate=$steam.TotalBytes;$effectiveDone=[Math]::Max([Int64]$bytes,[Int64]$steam.DoneBytes);$percent=[Math]::Min(99,($effectiveDone/$estimate*100));if($steam.RateMbps -gt 0){$rate=[Int64]($steam.RateMbps*1000000/8)}}
    $doneLine=$null
-   if($consoleLogPath -and (Test-Path -LiteralPath $consoleLogPath)){$consoleTail=@(Get-Content -LiteralPath $consoleLogPath -Tail 120 -ErrorAction SilentlyContinue);$newLines=@($consoleTail|Where-Object{ $initialConsoleLines -notcontains $_ });$doneLine=$newLines|Where-Object{$_ -match 'Depot download complete\s*:\s*"([^"]+)"\s*\(manifest\s+(\d+)\)' -and (!$TargetManifest -or $_ -match [regex]::Escape($TargetManifest))}|Select-Object -Last 1;if($doneLine -and $doneLine -match 'Depot download complete\s*:\s*"([^"]+)"\s*\(manifest\s+(\d+)\)'){$completedPath=$Matches[1];$completedManifest=$Matches[2];$percent=100;$rate=0}}
-   if(-not $doneLine -and $SteamLogPath -and (Test-Path $SteamLogPath)){$tail=Get-Content -LiteralPath $SteamLogPath -Tail 80 -ErrorAction SilentlyContinue;$doneLine=$tail|Where-Object{$_ -match 'AppID\s+3321460 finished update' -and (!$TargetManifest -or $_ -match [regex]::Escape($TargetManifest))}|Select-Object -Last 1;if($doneLine){$percent=100;$rate=0}}
+   # 完成状态只以 console_log 中监控开始后新增的 Depot 完成记录为准；不要用
+   # content_log 里 “finished update” 等旧记录兜底，否则会命中历史普通更新，
+   # 让本窗口在下载仍在进行时误判完成并立刻退出监控。
+   if($consoleLogPath -and (Test-Path -LiteralPath $consoleLogPath)){$consoleTail=@(Get-Content -LiteralPath $consoleLogPath -Tail 120 -ErrorAction SilentlyContinue);$newLines=@($consoleTail|Where-Object{ $initialConsoleLines -notcontains $_ });$doneLine=$newLines|Where-Object{$_ -match 'Depot download complete\s*:\s*"([^"]*depot_3321461)"\s*\(manifest\s+(\d+)\)' -and (!$TargetManifest -or $_ -match [regex]::Escape($TargetManifest))}|Select-Object -Last 1;if($doneLine -and $doneLine -match 'Depot download complete\s*:\s*"([^"]*depot_3321461)"\s*\(manifest\s+(\d+)\)'){$completedPath=$Matches[1];$completedManifest=$Matches[2];$percent=100;$rate=0}}
   $tag=if($steam -and $steam.TotalBytes -gt 0){'Steam总量+本地进度'}else{'估算'};Write-Progress -Activity ('Steam 官方下载（'+$tag+'）') -Status (('{0}  {1:N1}%  已下载 {2} / {3}  速度 {4}/s  文件 {5}' -f $elapsed,$percent,(Format-Bytes -Bytes $bytes),(Format-Bytes -Bytes $estimate),(Format-Bytes -Bytes $rate),$files)) -PercentComplete $percent
   if($doneLine){break};if($bytes -eq 0){$emptyTicks++;if($emptyTicks -eq 15){Write-Host '';Write-StepWarn '30 秒内未检测到文件：请确认 Steam 控制台已粘贴命令并按 Enter 执行。'}}else{$emptyTicks=0};$lastBytes=$bytes;$lastTime=$now;Start-Sleep -Seconds 2
  }

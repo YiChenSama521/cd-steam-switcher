@@ -122,11 +122,6 @@ function Set-ManualGameDirPath {
     return [IO.Path]::GetFullPath($GameDir)
 }
 
-function Clear-ManualGameDirPath {
-    $path = Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) 'state') 'game-path.json'
-    if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
-}
-
 # ---- 账号识别 ----
 
 function ConvertTo-SteamId64 {

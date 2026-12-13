@@ -15,6 +15,7 @@ $script:RootDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 . (Join-Path $script:RootDir 'lib\Installer.ps1')
 . (Join-Path $script:RootDir 'lib\Lock.ps1')
 . (Join-Path $script:RootDir 'lib\SteamConsole.ps1')
+. (Join-Path $script:RootDir 'lib\Online.ps1')
 Set-ConsoleEncoding
 
 function Get-ToolVersion {
@@ -49,6 +50,57 @@ function Get-StatusHeaderText {
     $lockText = Get-LockStateText
     if ($env2.AcfReadOnly -and $lockText -eq '未锁定') { $lockText = 'ACF 只读(手动)' }
     return ('当前游戏: ' + $env2.Name + '  Build=' + $versionText + '  状态: ' + $lockText)
+}
+
+function Get-LatestOnlineSummaryText {
+    $info = $script:LatestOnlineInfo
+    $latest = $null
+    if ($info) { $latest = $info.Latest }
+    if (-not $latest) { $latest = Read-LatestVersionCache }
+    if (-not $latest) { return '最新公开版本: 未知（联网未获取，可选 10 重试）' }
+    $label = [string]$latest.VersionLabel
+    if ($label) { $label += '  ' }
+    $tag = '缓存'
+    if ($info -and -not $info.FromCache) { $tag = '联网' }
+    return ('最新公开版本: ' + $label + 'Build ' + $latest.BuildId + '  manifest ' + $latest.Manifest + '  (' + $tag + ')')
+}
+
+function Show-OnlineCheck {
+    $env2 = $null
+    try { $env2 = Get-CrimsonDesertEnvironment } catch { }
+    $settings = Get-OnlineSettings
+    Write-Host ('启动时自动检查：' + $(if ($settings.AutoCheck) { '开' } else { '关' }) + '    代理：' + $(if ($settings.Proxy) { $settings.Proxy } else { '直连' })) -ForegroundColor DarkGray
+    $result = Update-LatestVersionOnline -Environment $env2 -Force -Interactive
+    if ($result) { $script:LatestOnlineInfo = $result }
+    if (-not $result) { return }
+
+    if ($result.RegistryEntryId) {
+        Write-Host ('  版本登记表条目：' + $result.RegistryEntryId) -ForegroundColor DarkGray
+    }
+    $acf = $null
+    if ($env2 -and $env2.AcfPath) { $acf = Get-AcfDepotInfo -AcfPath $env2.AcfPath }
+    if ($acf -and $acf.BuildId) {
+        if ((ConvertTo-Int64Safe $acf.BuildId) -eq (ConvertTo-Int64Safe $result.Latest.BuildId)) {
+            Write-StepOk ('本机 ACF 已是 Build ' + $acf.BuildId + '，Steam 不会触发更新。')
+        } else {
+            Write-StepWarn ('本机 ACF 是 Build ' + $acf.BuildId + '，联网最新为 Build ' + $result.Latest.BuildId + '。')
+            Write-StepInfo '要回到最新版：让 Steam 更新完成，或用菜单 9 恢复内置最新 ACF 后重启 Steam。'
+        }
+    }
+
+    Write-Host ''
+    Write-Host '回车返回；输入 T 切换“启动时自动检查”；输入 P 设置代理。' -ForegroundColor DarkGray
+    $answer = (Read-Host '选择').Trim().ToUpperInvariant()
+    if ($answer -eq 'T') {
+        $settings.AutoCheck = -not $settings.AutoCheck
+        Save-OnlineSettings -Settings $settings
+        Write-StepOk ('启动时自动检查已' + $(if ($settings.AutoCheck) { '开启' } else { '关闭' }))
+    } elseif ($answer -eq 'P') {
+        $proxy = (Read-Host '输入代理地址（如 http://127.0.0.1:7890，直接回车=直连）').Trim()
+        $settings.Proxy = $proxy
+        Save-OnlineSettings -Settings $settings
+        Write-StepOk ('代理已保存：' + $(if ($proxy) { $proxy } else { '直连' }))
+    }
 }
 
 function Show-Doctor {
@@ -92,7 +144,9 @@ function Show-Doctor {
 function Show-Versions {
     $items=@(Get-VersionList)
     if(!$items.Count){Write-StepWarn '登记表为空';return $null}
-    for($i=0;$i -lt $items.Count;$i++){Write-Host (" {0}) {1}  Build {2}  manifest {3}" -f ($i+1),$items[$i].label,$items[$i].buildid,$items[$i].manifest)}
+    $latestRef=$script:LatestOnlineInfo
+    if($latestRef){$latestRef=$latestRef.Latest}else{$latestRef=Read-LatestVersionCache}
+    for($i=0;$i -lt $items.Count;$i++){$mark='';if($latestRef -and [string]$items[$i].manifest -eq [string]$latestRef.Manifest){$mark='  [最新]'};Write-Host (" {0}) {1}  Build {2}  manifest {3}{4}" -f ($i+1),$items[$i].label,$items[$i].buildid,$items[$i].manifest,$mark)}
     $n=0;[int]::TryParse((Read-Host '选择编号'),[ref]$n)|Out-Null
     if($n -ge 1 -and $n -le $items.Count){$items[$n-1]}
 }
@@ -104,7 +158,6 @@ function Show-RegisterCurrent {
     $label=Read-Host ('当前 Build '+$e.BuildId+' / manifest '+$e.DepotManifest+'，输入版本号(如 2.01.01)')
     try { Register-VersionEntry ([pscustomobject]@{id=$label;label=$label;release_date=(Get-Date -Format yyyy-MM-dd);buildid=[int64]$e.BuildId;manifest=$e.DepotManifest;exe_sha256='';notes='本地安装登记';source='local-acf';verified=$true})|Out-Null;Write-StepOk '登记成功' } catch { Write-StepErr $_.Exception.Message }
 }
-function Show-EngineSettings { Write-Host 'Steam 客户端控制台模式无需单独登录；请选择 0 返回';Read-Host '按回车返回'|Out-Null }
 function Set-GamePathManually {
     $current = Get-ManualGameDirPath
     if ($current) { Write-StepInfo ('当前手动游戏目录: ' + $current) }
@@ -167,6 +220,20 @@ function Complete-DownloadedVersion {
  }
 }
 
+function Show-CompletedDepotPrompt {
+ param($Environment,$Content,[pscustomobject]$Finished)
+  $target=Find-VersionByManifest -Manifest $Finished.Manifest
+  $versionText=if($target){$target.label}else{'未知版本'};$buildText=if($target){$target.buildid}else{$Finished.BuildId};$manifestText=if($target){$target.manifest}else{$Finished.Manifest}
+  Write-StepOk '检测到已完成的历史版本下载'
+  Write-Host ('版本: '+$versionText+'    Build: '+$buildText+'    Manifest: '+$manifestText) -ForegroundColor Cyan
+  Write-Host ('路径: '+$Content) -ForegroundColor Cyan
+  if($Environment.GameDir -and ((Read-Host '是否现在安装并锁定已下载版本？(Y/N)').Trim().ToUpperInvariant() -eq 'Y')){
+   if(!$target){$target=[pscustomobject]@{id=('build.'+$Finished.BuildId);label=('Build '+$Finished.BuildId);buildid=[int64]$Finished.BuildId;manifest=$Finished.Manifest}}
+   Write-StepInfo '开始整目录替换，期间会显示复制进度，请勿关闭窗口。';Install-DownloadedVersion -Source $Content -GameDir $Environment.GameDir|Out-Null;Set-VersionLock -Environment $Environment -Version $target;Write-StepOk '安装并锁定完成'
+   Confirm-DeleteDownload -Path $Content
+  } elseif(-not $Environment.GameDir){ Complete-DownloadedVersion -Environment $Environment -Content $Content -Version $target }
+}
+
 function Show-InteractiveMenu {
     while ($true) {
         Clear-Host
@@ -177,6 +244,7 @@ function Show-InteractiveMenu {
         Write-Host '   GitHub: https://github.com/liuhVIP/cd-steam-switcher' -ForegroundColor DarkGray
         Write-Host '==============================================' -ForegroundColor Cyan
         Write-Host (Get-StatusHeaderText)
+        Write-Host (Get-LatestOnlineSummaryText) -ForegroundColor DarkGray
         Write-Host ''
         Write-Host (T ' 1) 查看/检测当前版本与 Steam 环境' ' 1) Check game and Steam environment')
         Write-Host (T ' 2) 选择并下载历史版本（2.0x 列表 + 下载进度）' ' 2) Download a historical version (2.x)')
@@ -187,6 +255,7 @@ function Show-InteractiveMenu {
         Write-Host (T ' 7) 手动锁定版本' ' 7) Lock a version manually')
         Write-Host (T ' 8) Steam 文件完整性验证（临时解锁）' ' 8) Steam file integrity check (temporary unlock)')
         Write-Host (T ' 9) 解除 Steam 更新状态（恢复内置最新 ACF）' ' 9) Clear Steam update state (restore bundled latest ACF)')
+        Write-Host (T '10) 联网检查最新版本（同步登记表与内置 ACF 模板）' '10) Check latest version online (sync registry and ACF template)')
         Write-Host (T ' 0) 退出' ' 0) Exit')
         Write-Host ''
         $choice = Read-Host '请选择'
@@ -200,6 +269,7 @@ function Show-InteractiveMenu {
             '7' { Show-ManualLock }
             '8' { try{$e=Get-CrimsonDesertEnvironment;if(!(Test-Path (Join-Path $script:RootDir 'state\lock.json'))){Write-StepWarn '当前未锁定，无需临时解锁'}elseif(!$e.AcfPath){Write-StepErr '未找到 ACF'}else{Set-LockFileWritable -AcfPath $e.AcfPath -Writable $true;Write-StepWarn 'ACF 已临时解锁。现在请在 Steam 中执行完整性验证；完成后回到此处按回车重新锁定。';Read-Host '验证完成后按回车'|Out-Null;Reapply-VersionLock -AcfPath $e.AcfPath;Write-StepOk '已重新锁定版本'}}catch{Write-StepErr $_.Exception.Message} }
             '9' { try{$e=Get-CrimsonDesertEnvironment;if(!$e.AcfPath){throw '未找到 ACF，无法解除 Steam 更新状态'};$template=Get-BundledAcfTemplate;if(!$template){throw '内置最新 ACF 模板缺失'};Restore-BundledLatestAcf -Environment $e -TemplatePath $template|Out-Null;$lockState=Join-Path $script:RootDir 'state\lock.json';if(Test-Path -LiteralPath $lockState){Remove-Item -LiteralPath $lockState -Force};Write-StepOk '已恢复内置最新 ACF，Steam 更新状态已解除';Write-StepInfo '请完全退出并重新启动 Steam，使新的 ACF 状态生效。'}catch{Write-StepErr $_.Exception.Message} }
+            '10' { Show-OnlineCheck }
             '0' { Write-StepOk '再见'; return }
             'q' { Write-StepOk '再见'; return }
             default { Write-StepWarn '无效选择' }
@@ -211,32 +281,61 @@ function Show-InteractiveMenu {
 
 if ($Doctor -or $Action -in @('doctor', 'info', '检测')) {
     Show-Doctor
+} elseif ($Action -in @('online', 'latest', '联网')) {
+    Write-Host '==== 联网检查最新版本 ====' -ForegroundColor Cyan
+    $onlineEnv = $null
+    try { $onlineEnv = Get-CrimsonDesertEnvironment } catch { }
+    $onlineResult = Update-LatestVersionOnline -Environment $onlineEnv -Force
+    if (-not $onlineResult) {
+        Write-StepErr '未能获取最新版本信息（可打开菜单 10 用 Steam 控制台通道重试，或检查网络/代理）'
+        exit 1
+    }
+    $acfInfo = $null
+    if ($onlineEnv -and $onlineEnv.AcfPath) { $acfInfo = Get-AcfDepotInfo -AcfPath $onlineEnv.AcfPath }
+    if ($acfInfo -and $acfInfo.BuildId) {
+        if ((ConvertTo-Int64Safe $acfInfo.BuildId) -eq (ConvertTo-Int64Safe $onlineResult.Latest.BuildId)) {
+            Write-StepOk ('本机 ACF Build ' + $acfInfo.BuildId + ' = 联网最新，Steam 不会提示更新')
+        } else {
+            Write-StepWarn ('本机 ACF Build ' + $acfInfo.BuildId + ' 与联网最新 Build ' + $onlineResult.Latest.BuildId + ' 不一致')
+        }
+    }
+    Write-StepInfo ('版本登记表条目：' + $(if ($onlineResult.RegistryEntryId) { $onlineResult.RegistryEntryId } else { '未写入' }) + $(if ($onlineResult.RegistryChanged) { '（本次已写入）' } else { '（无变化）' }))
+    Write-StepInfo ('内置 ACF 模板：' + $(if ($onlineResult.TemplateChanged) { '本次已同步为最新 Build' } else { '无变化' }))
+    Write-StepInfo ('缓存：' + $(if ($onlineResult.FromCache) { '是（联网失败，使用上次结果）' } else { '否' }))
+    exit 0
 } else {
     try {
         $autoEnv=Ensure-GameEnvironment
         $autoLog=Get-SteamContentLogPath -SteamPath $autoEnv.SteamPath
         if($autoEnv.AcfFound){Sync-VersionRegistryFromEnvironment -Environment $autoEnv -LogPath $autoLog|Out-Null}
+        # 每次启动联网拉取一次最新公开版本；断网时自动退回 state\latest-version.json 缓存。
+        $script:LatestOnlineInfo=$null
+        try {
+            $onlineSettings=Get-OnlineSettings
+            if($onlineSettings.AutoCheck){$script:LatestOnlineInfo=Update-LatestVersionOnline -Environment $autoEnv -TimeoutSec ([int]$onlineSettings.TimeoutSec)}
+            else{Write-StepInfo '已关闭启动时联网检查（state\online-settings.json，或菜单 10 切换）。'}
+        } catch { Write-StepWarn ('联网检查最新版本失败: '+$_.Exception.Message) }
         $activeTask=Find-ActiveSteamDepotDownload -SteamPath $autoEnv.SteamPath
+        $finished=$null
         if($activeTask){
             $autoContent=Get-SteamDepotDownloadPath -SteamPath $autoEnv.SteamPath
             if($activeTask.CompletedPath){$autoContent=$activeTask.CompletedPath}
             Write-StepInfo ('检测到 Steam 正在下载 Depot，自动接续监控: '+$autoContent)
-            Wait-SteamDepotDownload -Path $autoContent -EstimatedTotalBytes $activeTask.Total -SteamLogPath $activeTask.LogPath|Out-Null
+            $resumeWait=@{Path=$autoContent;EstimatedTotalBytes=$activeTask.Total;SteamLogPath=$activeTask.LogPath}
+            if($activeTask.Manifest){$resumeWait.TargetManifest=[string]$activeTask.Manifest}
+            $wait=Wait-SteamDepotDownload @resumeWait
+            # 监控因 Steam 控制台写出 Depot 完成记录而自动结束时，立刻进入安装/锁定确认；
+            # 手动回车提前结束或 Steam 退出时不做提示，避免把未完成的下载当成已完成。
+            if($wait.CompletedPath){
+                $finished=[pscustomobject]@{BuildId='';Manifest=$wait.Manifest;CompletedPath=$wait.CompletedPath}
+            }
         } else {
             $finished=Find-CompletedSteamDepotDownload -SteamPath $autoEnv.SteamPath
-            if($finished){
-                $configuredContent=Get-SteamDepotDownloadPath -SteamPath $autoEnv.SteamPath;$autoContent=if(Test-SteamDepotDownloaded $configuredContent){$configuredContent}elseif($finished.CompletedPath){$finished.CompletedPath}else{$configuredContent}
-                if(Test-SteamDepotDownloaded $autoContent){
-                    $target=Find-VersionByManifest -Manifest $finished.Manifest
-                    $versionText=if($target){$target.label}else{'未知版本'};$buildText=if($target){$target.buildid}else{$finished.BuildId};$manifestText=if($target){$target.manifest}else{$finished.Manifest}
-                    Write-StepOk '检测到已完成的历史版本下载'
-                    Write-Host ('版本: '+$versionText+'    Build: '+$buildText+'    Manifest: '+$manifestText) -ForegroundColor Cyan
-                    Write-Host ('路径: '+$autoContent) -ForegroundColor Cyan
-                    if($autoEnv.GameDir -and ((Read-Host '是否现在安装并锁定已下载版本？(Y/N)').Trim().ToUpperInvariant() -eq 'Y')){
-                        if(!$target){$target=[pscustomobject]@{id=('build.'+$finished.BuildId);label=('Build '+$finished.BuildId);buildid=[int64]$finished.BuildId;manifest=$finished.Manifest}}
-                        Write-StepInfo '开始整目录替换，期间会显示复制进度，请勿关闭窗口。';Install-DownloadedVersion -Source $autoContent -GameDir $autoEnv.GameDir|Out-Null;Set-VersionLock -Environment $autoEnv -Version $target;Write-StepOk '安装并锁定完成';$del=(Read-Host '是否删除已下载的 Depot 文件？默认保留（Y 删除 / N 保留）').Trim().ToUpperInvariant();if($del -eq 'Y'){Remove-Item -LiteralPath (Split-Path $autoContent -Parent) -Recurse -Force;Write-StepOk '已删除下载缓存'}else{Write-StepInfo '已保留下载缓存: '+$autoContent}
-                    } elseif(-not $autoEnv.GameDir){ Complete-DownloadedVersion -Environment $autoEnv -Content $autoContent -Version $target }
-                }
+        }
+        if($finished){
+            $configuredContent=Get-SteamDepotDownloadPath -SteamPath $autoEnv.SteamPath;$autoContent=if(Test-SteamDepotDownloaded $configuredContent){$configuredContent}elseif($finished.CompletedPath){$finished.CompletedPath}else{$configuredContent}
+            if(Test-SteamDepotDownloaded $autoContent){
+                Show-CompletedDepotPrompt -Environment $autoEnv -Content $autoContent -Finished $finished
             }
         }
     } catch { Write-StepWarn ('自动接续检查失败: '+$_.Exception.Message) }

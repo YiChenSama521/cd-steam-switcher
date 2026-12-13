@@ -1,4 +1,4 @@
-"AppState"
+﻿"AppState"
 {
 	"appid"		"3321460"
 	"universe"		"1"
@@ -10,7 +10,7 @@
 	"LastPlayed"		"0"
 	"SizeOnDisk"		"0"
 	"StagingSize"		"0"
-	"buildid"		"25116796"
+	"buildid"		"27311695"
 	"LastOwner"		"0"
 	"DownloadType"		"1"
 	"UpdateResult"		"0"
@@ -18,17 +18,16 @@
 	"BytesDownloaded"		"0"
 	"BytesToStage"		"0"
 	"BytesStaged"		"0"
-	"TargetBuildID"		"25116796"
+	"TargetBuildID"		"27311695"
 	"AutoUpdateBehavior"		"1"
 	"AllowOtherDownloadsWhileRunning"		"2"
 	"ScheduledAutoUpdate"		"0"
-	"StagingFolder"		"4"
 	"InstalledDepots"
 	{
 		"3321461"
 		{
-			"manifest"		"3540302611239512787"
-			"size"		"0"
+			"manifest"		"5877524775227622829"
+			"size"		"151911154787"
 		}
 	}
 	"SharedDepots"

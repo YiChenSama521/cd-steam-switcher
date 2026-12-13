@@ -26,51 +26,6 @@ function Write-VdfFile {
     [System.IO.File]::WriteAllText($Path, $text, $utf8NoBom)
 }
 
-function Register-SteamAppManifest {
-    param(
-        [Parameter(Mandatory = $true)][string]$GameDir,
-        [Parameter(Mandatory = $true)]$Version,
-        [string]$Name = 'Crimson Desert Enhanced',
-        [Int64]$SizeOnDisk = 0,
-        [string]$LauncherPath = '',
-        [string]$SteamPath = '',
-        [string]$LastOwner = '',
-        [string]$TargetBuildID = ''
-    )
-    $GameDir = [IO.Path]::GetFullPath($GameDir)
-    if (-not (Test-Path -LiteralPath $GameDir -PathType Container)) { throw ('游戏目录不存在: ' + $GameDir) }
-    $steamApps = Split-Path (Split-Path $GameDir -Parent) -Parent
-    $acfPath = Join-Path $steamApps ('appmanifest_' + $script:AppId + '.acf')
-    if(Test-Path -LiteralPath $acfPath -PathType Leaf){try{Set-FileReadOnly -Path $acfPath -ReadOnly $false}catch{}}
-    if ($SizeOnDisk -le 0) {
-        $SizeOnDisk = [Int64]((Get-ChildItem -LiteralPath $GameDir -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum)
-    }
-    $now = [DateTimeOffset]::Now.ToUnixTimeSeconds()
-    if([string]::IsNullOrWhiteSpace($LauncherPath) -and $SteamPath){$LauncherPath=Join-Path $SteamPath 'steam.exe'}
-    if([string]::IsNullOrWhiteSpace($LauncherPath)){try{$sp=Get-SteamInstallPath;if($sp){$LauncherPath=Join-Path $sp 'steam.exe'}}catch{}}
-    if([string]::IsNullOrWhiteSpace($TargetBuildID)){$TargetBuildID=[string]$Version.buildid}
-    $appState = [ordered]@{
-        appid = [string]$script:AppId; Universe = '1'; name = $Name; StateFlags = '4'; installdir = (Split-Path $GameDir -Leaf)
-        LastUpdated = [string]$now; LastPlayed = '0'; SizeOnDisk = [string]$SizeOnDisk; StagingSize = '0'; buildid = [string]$Version.buildid
-        LastOwner = $LastOwner; DownloadType = '1'; UpdateResult = '0'; BytesToDownload = '0'; BytesDownloaded = '0'; BytesToStage = '0'; BytesStaged = '0'
-        TargetBuildID = $TargetBuildID; AutoUpdateBehavior = '1'; AllowOtherDownloadsWhileRunning = '2'; ScheduledAutoUpdate = '0'; StagingFolder = '4'
-        InstalledDepots = [ordered]@{ '3321461' = [ordered]@{ manifest = [string]$Version.manifest; size = [string]$SizeOnDisk } }
-        SharedDepots = [ordered]@{ '228989' = '228980' }
-        UserConfig = [ordered]@{ language = 'schinese'; DisabledDLC = '' }; MountedConfig = [ordered]@{ language = 'schinese'; DisabledDLC = '' }
-    }
-    if(-not [string]::IsNullOrWhiteSpace($LauncherPath)){
-        # 调用方传入的路径可能来自 JSON/命令行而带有重复反斜杠，先规整为 Windows 实际路径。
-        $LauncherPath=($LauncherPath -replace '\\\\+','\\')
-        $ordered=[ordered]@{}
-        $ordered['appid']=$appState['appid'];$ordered['Universe']=$appState['Universe'];$ordered['LauncherPath']=$LauncherPath
-        foreach($k in @($appState.Keys)){if($k -ne 'appid' -and $k -ne 'Universe' -and $k -ne 'LauncherPath'){$ordered[$k]=$appState[$k]}}
-        $appState=$ordered
-    }
-    $node = [ordered]@{ AppState = $appState }
-    Write-VdfFile -Path $acfPath -Node $node
-    return $acfPath
-}
-
 function Register-SteamAppManifestFromTemplate {
     param(
         [Parameter(Mandatory = $true)][string]$TemplatePath,
