@@ -57,8 +57,16 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\menu.ps1 -Action onlin
 
 只做一次联网检查并输出最新 Build、manifest、登记表与模板的变化情况，随后退出（不进入交互菜单，适合自检或计划任务）。
 
-开发者：b站up改名_
+## 关于本项目
 
-开源地址：https://github.com/liuhVIP/cd-steam-switcher
+本项目 fork 自 [liuhVIP/cd-steam-switcher](https://github.com/liuhVIP/cd-steam-switcher)，作者 **b站up改名_**。
+
+在原作者的基础上借鉴并继续开发，主要改动包括：联网自动同步最新版本（SteamCMD 公共接口、Steam 控制台 `app_info_print`、本地缓存三级回退）、版本号来源校验、测试覆盖补充，以及冗余代码清理。
+
+原项目的功能、思路与大部分代码均来自原作者，特此致谢。
+
+开发者：b站up改名_、逸晨Sama
+
+开源地址：https://github.com/YiChenSama521/cd-steam-switcher
 
 详细版本数据格式见 `VERSION_DATA.md`。

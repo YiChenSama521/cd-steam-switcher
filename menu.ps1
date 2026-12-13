@@ -240,8 +240,8 @@ function Show-InteractiveMenu {
         Write-Host '==============================================' -ForegroundColor Cyan
         $toolVersion = Get-ToolVersion
         Write-Host (T ('   红沙版本切换器 v' + $toolVersion) ('   Crimson Desert Version Switcher v' + $toolVersion)) -ForegroundColor Cyan
-        Write-Host (T '   开发者：b站up改名_' '   Developer: b站up改名_') -ForegroundColor DarkGray
-        Write-Host '   GitHub: https://github.com/liuhVIP/cd-steam-switcher' -ForegroundColor DarkGray
+        Write-Host (T '   开发者：b站up改名_、逸晨Sama' '   Developer: b站up改名_, YiChenSama') -ForegroundColor DarkGray
+        Write-Host '   GitHub：https://github.com/YiChenSama521/cd-steam-switcher' -ForegroundColor DarkGray
         Write-Host '==============================================' -ForegroundColor Cyan
         Write-Host (Get-StatusHeaderText)
         Write-Host (Get-LatestOnlineSummaryText) -ForegroundColor DarkGray
