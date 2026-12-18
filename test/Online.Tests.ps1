@@ -128,7 +128,8 @@ try {
     # ---- 合并进版本登记表 ----
     $registryPath = Join-Path $tmpRoot 'versions.json'
     $base = Read-VersionRegistry -Path (Join-Path $PSScriptRoot '..\versions.json')
-    $baselineItems = @($base.versions | Where-Object { [string]$_.manifest -ne '5877524775227622829' -and [string]$_.id -ne '2.03.02' })
+    # 只保留 buildid 小于夹具的条目，避免真实登记表里出现更新版本后影响“最新在首位”断言。
+    $baselineItems = @($base.versions | Where-Object { [int64]$_.buildid -lt 27311695 -and [string]$_.manifest -ne '5877524775227622829' -and [string]$_.id -ne '2.03.02' })
     $baselineItems += [pscustomobject]@{ id = 'build.27311695'; label = 'Build 27311695'; release_date = '2026-12-10'; buildid = [int64]27311695; manifest = '5877524775227622829'; exe_sha256 = ''; notes = '从 Steam content_log 自动发现；版本名称待补充'; source = 'steam-log'; verified = $true }
     $baselineItems += [pscustomobject]@{ id = '2.03.02'; label = '2.03.02'; release_date = '2026-09-24'; buildid = [int64]25477059; manifest = '8201393788450828800'; exe_sha256 = ''; notes = '当前最新（本机 09-24 更新）'; source = 'local-acf'; verified = $true }
     $base.versions = $baselineItems
@@ -153,6 +154,8 @@ try {
 
     $list = @(Get-VersionList -Path $registryPath)
     Assert-Equal '2.07.01' $list[0].id '列表首条为最新版本'
+    Assert-Equal '27311695' $list[0].buildid '列表首条 buildid 为夹具版本'
+    Assert-True ([int64]$list[0].buildid -gt [int64]$list[1].buildid) '列表按 buildid 降序'
 
     # ---- 幂等：重复合并不产生变更 ----
     $mergeAgain = Merge-OnlineLatestIntoRegistry -Latest $online -Path $registryPath

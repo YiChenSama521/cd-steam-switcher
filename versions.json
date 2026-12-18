@@ -124,6 +124,17 @@
                          "notes":  "联网同步的最新公开版本（版本号来源：Steam 官方公告 Patch Notes）；本机 paver 为 2.07.00，与官方公告 2.07.01 不一致",
                          "source":  "steamcmd.net",
                          "verified":  true
+                     },
+                     {
+                         "id":  "2.07.03",
+                         "label":  "2.07.03",
+                         "release_date":  "2026-12-17",
+                         "buildid":  27471360,
+                         "manifest":  "131567423428803613",
+                         "exe_sha256":  "",
+                         "notes":  "联网同步的最新公开版本（版本号来源：Steam 官方公告 Patch Notes）",
+                         "source":  "steamcmd.net",
+                         "verified":  true
                      }
                  ]
 }
